@@ -22,6 +22,7 @@ import { MiscDeductionsPage } from './pages/payments/MiscDeductionsPage';
 import { DeductionTypesPage } from './pages/settings/DeductionTypesPage';
 import { DesignationsPage } from './pages/settings/DesignationsPage';
 import { PayrollSettingsPage } from './pages/settings/PayrollSettingsPage';
+import { IdCardGeneratorPage } from './pages/idcard/IdCardGeneratorPage';
 
 export function AppRoutes() {
   return (
@@ -65,7 +66,11 @@ export function AppRoutes() {
 
           <Route path="/settings/designations" element={<DesignationsPage />} />
           <Route path="/settings/payroll" element={<PayrollSettingsPage />} />
+
           <Route path="/settings/deduction-types" element={<DeductionTypesPage />} />
+
+          <Route path="/id-cards" element={<IdCardGeneratorPage />} />
+
         </Route>
       </Route>
 
