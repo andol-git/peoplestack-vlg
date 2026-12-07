@@ -18,6 +18,8 @@ export function useRunPayroll() {
       qc.invalidateQueries({ queryKey: ['payroll-runs', undefined] });
       // The run marks one-off deductions as deducted.
       qc.invalidateQueries({ queryKey: ['employee-deductions'] });
+      // ...and records fixed-deduction charges (locks them for editing).
+      qc.invalidateQueries({ queryKey: ['fixed-deductions'] });
     },
   });
 }

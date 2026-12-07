@@ -74,6 +74,8 @@ function downloadPayrollRunLinesCsv(run: PayrollRunDetail) {
     'ESI',
     'Other Deductions',
     'Other Deduction Details',
+    'Fixed Deductions',
+    'Fixed Deduction Details',
     'Net Pay',
   ];
   const rows = run.lines.map((l) =>
@@ -100,6 +102,10 @@ function downloadPayrollRunLinesCsv(run: PayrollRunDetail) {
       (l.esi ?? 0).toFixed(2),
       (l.otherDeductions ?? 0).toFixed(2),
       (l.deductionItems ?? []).map((d) => `${d.deductionTypeName} ${d.amount.toFixed(2)}`).join('; '),
+      (l.fixedDeductions ?? 0).toFixed(2),
+      (l.fixedDeductionItems ?? [])
+        .map((d) => `${d.deductionTypeName} ${d.amount.toFixed(2)} (${d.days} days)`)
+        .join('; '),
       l.netPay.toFixed(2),
     ]
       .map(csvCell)
@@ -314,6 +320,31 @@ export function RunPayrollPage() {
               <div key={d.id}>
                 {d.deductionTypeName}: {formatCurrency(d.amount)}
                 {d.remarks ? ` (${d.remarks})` : ''}
+              </div>
+            ))}
+          >
+            <span style={{ borderBottom: '1px dashed #94a3b8', cursor: 'help' }}>{formatCurrency(v)}</span>
+          </Tooltip>
+        ) : (
+          formatCurrency(v)
+        ),
+    },
+    {
+      title: (
+        <Tooltip title="Recurring deductions such as hostel or transport, prorated by calendar days (Payments > Fixed Deductions)">
+          Fixed Deductions
+        </Tooltip>
+      ),
+      dataIndex: 'fixedDeductions',
+      key: 'fixedDeductions',
+      align: 'right' as const,
+      render: (v: number | undefined, row: PayrollLine) =>
+        row.fixedDeductionItems && row.fixedDeductionItems.length > 0 ? (
+          <Tooltip
+            title={row.fixedDeductionItems.map((d) => (
+              <div key={`${d.fixedDeductionId}-${d.coveredFrom}`}>
+                {d.deductionTypeName}: {formatCurrency(d.amount)} ({d.days} days, {dayjs(d.coveredFrom).format('D MMM')} –{' '}
+                {dayjs(d.coveredTo).format('D MMM')}, {formatCurrency(d.monthlyAmount)}/month)
               </div>
             ))}
           >

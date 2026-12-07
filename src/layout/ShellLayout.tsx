@@ -90,6 +90,7 @@ export function ShellLayout() {
         children: [
           { key: '/payments/run-payroll', label: 'Run Payroll' },
           { key: '/payments/misc-deductions', label: 'Misc. Deductions' },
+          { key: '/payments/fixed-deductions', label: 'Fixed Deductions' },
         ],
       });
     }

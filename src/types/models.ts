@@ -251,7 +251,19 @@ export interface PayrollLine {
   esi?: number;
   otherDeductions?: number;
   deductionItems?: PayrollDeductionItem[];
+  fixedDeductions?: number;
+  fixedDeductionItems?: PayrollFixedDeductionItem[];
   netPay: number;
+}
+
+export interface PayrollFixedDeductionItem {
+  fixedDeductionId: number;
+  deductionTypeName: string;
+  monthlyAmount: number;
+  coveredFrom: string;
+  coveredTo: string;
+  days: number;
+  amount: number;
 }
 
 export interface PayrollDeductionItem {
@@ -444,5 +456,33 @@ export interface EmployeeDeductionRequest {
   deductionTypeId: number;
   amount: number;
   deductionDate: string;
+  remarks?: string;
+}
+
+export type FixedDeductionStatus = 'UPCOMING' | 'ACTIVE' | 'ENDED';
+
+export interface FixedDeduction {
+  id: number;
+  employeeId: number;
+  employeeName?: string | null;
+  deductionTypeId: number;
+  deductionTypeName: string;
+  monthlyAmount: number;
+  startDate: string;
+  endDate?: string | null;
+  remarks?: string | null;
+  status: FixedDeductionStatus;
+  /** True once a payroll run has charged it; then only the end date and remarks can change. */
+  charged: boolean;
+  chargedUpTo?: string | null;
+  createdAt?: string;
+}
+
+export interface FixedDeductionRequest {
+  employeeId: number;
+  deductionTypeId: number;
+  monthlyAmount: number;
+  startDate: string;
+  endDate?: string | null;
   remarks?: string;
 }
