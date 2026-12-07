@@ -18,7 +18,8 @@ import { TodayAttendancePage } from './pages/attendance/TodayAttendancePage';
 import { AttendanceSheetPage } from './pages/attendance/AttendanceSheetPage';
 import { AddAttendancePage } from './pages/attendance/AddAttendancePage';
 import { RunPayrollPage } from './pages/payments/RunPayrollPage';
-import { DeductionTypesPage } from './pages/payments/DeductionTypesPage';
+import { MiscDeductionsPage } from './pages/payments/MiscDeductionsPage';
+import { DeductionTypesPage } from './pages/settings/DeductionTypesPage';
 import { DesignationsPage } from './pages/settings/DesignationsPage';
 import { PayrollSettingsPage } from './pages/settings/PayrollSettingsPage';
 
@@ -58,10 +59,13 @@ export function AppRoutes() {
           <Route path="/attendance/add" element={<AddAttendancePage />} />
 
           <Route path="/payments/run-payroll" element={<RunPayrollPage />} />
-          <Route path="/payments/deduction-types" element={<DeductionTypesPage />} />
+          <Route path="/payments/misc-deductions" element={<MiscDeductionsPage />} />
+          {/* Old location, kept so bookmarks still work. */}
+          <Route path="/payments/deduction-types" element={<Navigate to="/settings/deduction-types" replace />} />
 
           <Route path="/settings/designations" element={<DesignationsPage />} />
           <Route path="/settings/payroll" element={<PayrollSettingsPage />} />
+          <Route path="/settings/deduction-types" element={<DeductionTypesPage />} />
         </Route>
       </Route>
 

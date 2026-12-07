@@ -249,7 +249,17 @@ export interface PayrollLine {
   professionalTax: number;
   providentFund: number;
   esi?: number;
+  otherDeductions?: number;
+  deductionItems?: PayrollDeductionItem[];
   netPay: number;
+}
+
+export interface PayrollDeductionItem {
+  id: number;
+  deductionTypeName: string;
+  amount: number;
+  deductionDate: string;
+  remarks?: string | null;
 }
 
 export interface SkippedEmployee {
@@ -409,4 +419,30 @@ export interface ApiError {
   error: string;
   message: string;
   fieldErrors?: Record<string, string>;
+}
+
+export type EmployeeDeductionStatus = 'PENDING' | 'DEDUCTED';
+
+export interface EmployeeDeduction {
+  id: number;
+  employeeId: number;
+  employeeName?: string | null;
+  deductionTypeId: number;
+  deductionTypeName: string;
+  amount: number;
+  deductionDate: string;
+  remarks?: string | null;
+  status: EmployeeDeductionStatus;
+  payrollRunId?: number | null;
+  payrollRunFromDate?: string | null;
+  payrollRunToDate?: string | null;
+  createdAt?: string;
+}
+
+export interface EmployeeDeductionRequest {
+  employeeId: number;
+  deductionTypeId: number;
+  amount: number;
+  deductionDate: string;
+  remarks?: string;
 }
