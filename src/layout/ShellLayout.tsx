@@ -89,7 +89,7 @@ export function ShellLayout() {
         label: 'Payments',
         children: [
           { key: '/payments/run-payroll', label: 'Run Payroll' },
-          { key: '/payments/deduction-types', label: 'Deduction Types' },
+          { key: '/payments/misc-deductions', label: 'Misc. Deductions' },
         ],
       });
     }
@@ -109,6 +109,10 @@ export function ShellLayout() {
       children: [
         { key: '/settings/designations', label: 'Designations' },
         { key: '/settings/payroll', label: 'Payroll' },
+        // Same visibility it had under Payments.
+        ...(hasAnyRole(...PAYMENTS_ROLES)
+          ? [{ key: '/settings/deduction-types', label: 'Deduction Types' }]
+          : []),
       ],
     });
 

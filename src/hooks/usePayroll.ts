@@ -16,6 +16,8 @@ export function useRunPayroll() {
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: ['payroll-runs', vars.customerId] });
       qc.invalidateQueries({ queryKey: ['payroll-runs', undefined] });
+      // The run marks one-off deductions as deducted.
+      qc.invalidateQueries({ queryKey: ['employee-deductions'] });
     },
   });
 }

@@ -72,6 +72,8 @@ function downloadPayrollRunLinesCsv(run: PayrollRunDetail) {
     'Professional Tax',
     'Provident Fund',
     'ESI',
+    'Other Deductions',
+    'Other Deduction Details',
     'Net Pay',
   ];
   const rows = run.lines.map((l) =>
@@ -96,6 +98,8 @@ function downloadPayrollRunLinesCsv(run: PayrollRunDetail) {
       l.professionalTax.toFixed(2),
       l.providentFund.toFixed(2),
       (l.esi ?? 0).toFixed(2),
+      (l.otherDeductions ?? 0).toFixed(2),
+      (l.deductionItems ?? []).map((d) => `${d.deductionTypeName} ${d.amount.toFixed(2)}`).join('; '),
       l.netPay.toFixed(2),
     ]
       .map(csvCell)
@@ -293,6 +297,31 @@ export function RunPayrollPage() {
       key: 'esi',
       align: 'right' as const,
       render: formatCurrency,
+    },
+    {
+      title: (
+        <Tooltip title="One-time deductions dated within this period (Payments > Misc. Deductions)">
+          Other Deductions
+        </Tooltip>
+      ),
+      dataIndex: 'otherDeductions',
+      key: 'otherDeductions',
+      align: 'right' as const,
+      render: (v: number | undefined, row: PayrollLine) =>
+        row.deductionItems && row.deductionItems.length > 0 ? (
+          <Tooltip
+            title={row.deductionItems.map((d) => (
+              <div key={d.id}>
+                {d.deductionTypeName}: {formatCurrency(d.amount)}
+                {d.remarks ? ` (${d.remarks})` : ''}
+              </div>
+            ))}
+          >
+            <span style={{ borderBottom: '1px dashed #94a3b8', cursor: 'help' }}>{formatCurrency(v)}</span>
+          </Tooltip>
+        ) : (
+          formatCurrency(v)
+        ),
     },
     {
       title: 'Net Pay',
