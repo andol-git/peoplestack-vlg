@@ -13,10 +13,19 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useCustomersQuery } from '../../hooks/useCustomers';
 import { useEmployeesByCustomerQuery } from '../../hooks/useEmployees';
 import { useAttendanceLockedPeriodsQuery, useAttendanceQuery, useSaveBulkAttendance } from '../../hooks/useAttendance';
-import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_META } from '../../constants/attendance';
+import {
+  ATTENDANCE_MARKS,
+  ATTENDANCE_STATUSES,
+  ATTENDANCE_STATUS_META,
+  countMark,
+  fromMark,
+  toMark,
+  type AttendanceMark,
+} from '../../constants/attendance';
 import type { AttendanceStatus, BulkAttendanceEntry, Employee } from '../../types/models';
 
-type Status = AttendanceStatus | null;
+// A cell's value: P / P+OT / A / WO / OT, or null = no record.
+type Status = AttendanceMark | null;
 type Counts = Record<AttendanceStatus, number>;
 
 const DATE_FORMAT = 'YYYY-MM-DD';
@@ -30,13 +39,13 @@ const labelStyle = {
   marginBottom: 6,
 };
 
-// Keyboard shortcut -> status, e.g. "w" -> WO.
-const SHORTCUTS: Record<string, AttendanceStatus> = Object.fromEntries(
-  ATTENDANCE_STATUSES.map((s) => [ATTENDANCE_STATUS_META[s].shortcut.toLowerCase(), s])
+// Keyboard shortcut -> mark, e.g. "w" -> WO, "+" -> P+OT.
+const SHORTCUTS: Record<string, AttendanceMark> = Object.fromEntries(
+  ATTENDANCE_MARKS.map((s) => [ATTENDANCE_STATUS_META[s].shortcut.toLowerCase(), s])
 );
 
 const STATUS_MENU_ITEMS = [
-  ...ATTENDANCE_STATUSES.map((s) => ({ key: s, label: `${s} — ${ATTENDANCE_STATUS_META[s].label}` })),
+  ...ATTENDANCE_MARKS.map((s) => ({ key: s, label: `${s} — ${ATTENDANCE_STATUS_META[s].label}` })),
   { type: 'divider' as const },
   { key: 'clear', label: 'Clear' },
 ];
@@ -124,7 +133,7 @@ export function AddAttendancePage() {
 
   const saved = useMemo(() => {
     const map: Record<string, Status> = {};
-    for (const r of records) map[cellKey(Number(r.employeeId), r.attendanceDate)] = r.status;
+    for (const r of records) map[cellKey(Number(r.employeeId), r.attendanceDate)] = toMark(r.status, r.overtime);
     return map;
   }, [records]);
 
@@ -233,7 +242,7 @@ export function AddAttendancePage() {
 
   const isCurrentWeek = weekStart.isSame(startOfWeek(today), 'day');
 
-  // Grid keyboard: arrows move, P / A / W / O mark (then step to the next day), Delete clears, Enter opens the picker.
+  // Grid keyboard: arrows move, P / + / A / W / O mark (then step to the next day), Delete clears, Enter opens the picker.
   function handleGridKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if ((e.target as HTMLElement).tagName === 'INPUT' || visibleEmployees.length === 0) return;
     const key = e.key.toLowerCase();
@@ -271,7 +280,9 @@ export function AddAttendancePage() {
     if (effectiveCustomerId === undefined || !dirty) return;
     const entries: BulkAttendanceEntry[] = changedKeys.map((key) => {
       const [employeeId, date] = key.split('|');
-      return { employeeId: Number(employeeId), date, status: draft[key] };
+      const mark = draft[key];
+      if (mark === null) return { employeeId: Number(employeeId), date, status: null };
+      return { employeeId: Number(employeeId), date, ...fromMark(mark) };
     });
     try {
       const result = await saveMutation.mutateAsync({
@@ -307,7 +318,7 @@ export function AddAttendancePage() {
     };
     return (
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        {ATTENDANCE_STATUSES.map((s) => {
+        {ATTENDANCE_MARKS.map((s) => {
           const meta = ATTENDANCE_STATUS_META[s];
           const selected = current === s;
           return (
@@ -359,7 +370,7 @@ export function AddAttendancePage() {
               trigger={['click']}
               menu={{
                 items: [{ key: 'title', label: 'Mark whole week as', disabled: true }, ...STATUS_MENU_ITEMS],
-                onClick: ({ key }) => markEmployeeWeek(e.id as number, key === 'clear' ? null : (key as AttendanceStatus)),
+                onClick: ({ key }) => markEmployeeWeek(e.id as number, key === 'clear' ? null : (key as AttendanceMark)),
               }}
             >
               <Button type="text" size="small" icon={<MoreOutlined />} style={{ marginLeft: 'auto' }} />
@@ -390,7 +401,7 @@ export function AddAttendancePage() {
                 trigger={['click']}
                 menu={{
                   items: [{ key: 'title', label: 'Mark everyone shown as', disabled: true }, ...STATUS_MENU_ITEMS],
-                  onClick: ({ key }) => markDate(date, key === 'clear' ? null : (key as AttendanceStatus)),
+                  onClick: ({ key }) => markDate(date, key === 'clear' ? null : (key as AttendanceMark)),
                 }}
               >
                 <Button size="small" type="link" style={{ padding: 0, height: 18, fontSize: 11 }}>
@@ -462,7 +473,7 @@ export function AddAttendancePage() {
         const counts = emptyCounts();
         for (const date of dateStrings) {
           const v = valueOf(cellKey(e.id as number, date));
-          if (v) counts[v]++;
+          if (v) countMark(counts, v);
         }
         return <StatusCounts counts={counts} />;
       },
@@ -480,7 +491,7 @@ export function AddAttendancePage() {
             const counts = emptyCounts();
             for (const e of visibleEmployees) {
               const v = valueOf(cellKey(e.id as number, date));
-              if (v) counts[v]++;
+              if (v) countMark(counts, v);
             }
             return (
               <Table.Summary.Cell key={date} index={i + 1} align="center">
@@ -563,7 +574,7 @@ export function AddAttendancePage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 12, fontSize: 12, color: '#64748b' }}>
-          {ATTENDANCE_STATUSES.map((s) => {
+          {ATTENDANCE_MARKS.map((s) => {
             const meta = ATTENDANCE_STATUS_META[s];
             return (
               <span key={s} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -586,8 +597,8 @@ export function AddAttendancePage() {
             );
           })}
           <span style={{ marginLeft: 'auto', color: '#94a3b8' }}>
-            Click a cell to choose · Keys: ← → ↑ ↓ move, <strong>P</strong> / <strong>A</strong> / <strong>W</strong> /{' '}
-            <strong>O</strong> mark, Delete clears
+            Click a cell to choose · Keys: ← → ↑ ↓ move, <strong>P</strong> / <strong>+</strong> (P+OT) /{' '}
+            <strong>A</strong> / <strong>W</strong> / <strong>O</strong> mark, Delete clears
           </span>
         </div>
 

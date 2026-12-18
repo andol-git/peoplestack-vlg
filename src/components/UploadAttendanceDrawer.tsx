@@ -78,7 +78,7 @@ export function UploadAttendanceDrawer({ open, onClose }: Props) {
         <Form.Item
           label="Attendance File"
           required
-          extra="Columns: Employee Id, Present. Present must be P (Present), A (Absent), WO (Week Off) or OT (Overtime)."
+          extra="Columns: Employee Id, Present. Present must be P (Present), P+OT (Present + a full Overtime day), A (Absent), WO (Week Off) or OT (Overtime only)."
         >
           <Upload
             beforeUpload={(f) => {

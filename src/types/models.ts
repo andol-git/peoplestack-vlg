@@ -164,7 +164,10 @@ export interface InitialSalaryDetails {
 
 // ─── Attendance ──────────────────────────────────────────────────────────────
 
-/** P = Present, A = Absent, WO = Week Off (paid), OT = Overtime (a full extra day). */
+/**
+ * P = Present, A = Absent, WO = Week Off (paid), OT = Overtime only (a full extra day).
+ * Present plus a full OT day on the same date (P+OT) is status P with `overtime: true`.
+ */
 export type AttendanceStatus = 'P' | 'A' | 'WO' | 'OT';
 
 export interface AttendanceRecord {
@@ -173,6 +176,8 @@ export interface AttendanceRecord {
   employeeName: string;
   attendanceDate: string; // YYYY-MM-DD
   status: AttendanceStatus;
+  /** P+OT: a full OT day worked on top of a Present day. Only ever true with status P. */
+  overtime?: boolean;
   /** @deprecated Use `status`. True for P and OT. */
   present: boolean;
   createdAt?: string;
@@ -194,6 +199,8 @@ export interface BulkAttendanceEntry {
   employeeId: number;
   date: string; // YYYY-MM-DD
   status: AttendanceStatus | null;
+  /** true = P+OT. Only allowed with status P. */
+  overtime?: boolean;
 }
 
 export interface BulkAttendanceResponse {

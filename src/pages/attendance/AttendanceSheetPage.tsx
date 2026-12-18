@@ -11,14 +11,27 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import { useAttendanceQuery } from '../../hooks/useAttendance';
 import { useCustomersQuery } from '../../hooks/useCustomers';
-import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_META } from '../../constants/attendance';
+import {
+  ATTENDANCE_MARKS,
+  ATTENDANCE_STATUSES,
+  ATTENDANCE_STATUS_META,
+  countMark,
+  toMark,
+  type AttendanceMark,
+} from '../../constants/attendance';
 import type { AttendanceStatus } from '../../types/models';
 
 // N = no record for that day.
-type DayStatus = AttendanceStatus | 'N';
+type DayStatus = AttendanceMark | 'N';
 
 const STATUS_ICON: Record<DayStatus, ReactNode> = {
   P: <CheckCircleFilled style={{ color: '#22c55e' }} />,
+  'P+OT': (
+    <span style={{ display: 'inline-flex', gap: 1, whiteSpace: 'nowrap' }}>
+      <CheckCircleFilled style={{ color: '#22c55e' }} />
+      <PlusCircleFilled style={{ color: '#f59e0b' }} />
+    </span>
+  ),
   A: <CloseCircleFilled style={{ color: '#ef4444' }} />,
   WO: <MinusCircleFilled style={{ color: '#64748b' }} />,
   OT: <PlusCircleFilled style={{ color: '#f59e0b' }} />,
@@ -82,13 +95,13 @@ export function AttendanceSheetPage() {
 
   // Group the flat record list into one row per employee, with a date -> status lookup.
   const employees = useMemo(() => {
-    const byEmployee = new Map<string, { employeeId: string; employeeName: string; byDate: Map<string, AttendanceStatus> }>();
+    const byEmployee = new Map<string, { employeeId: string; employeeName: string; byDate: Map<string, AttendanceMark> }>();
 
     for (const r of records) {
       if (!byEmployee.has(r.employeeId)) {
         byEmployee.set(r.employeeId, { employeeId: r.employeeId, employeeName: r.employeeName, byDate: new Map() });
       }
-      byEmployee.get(r.employeeId)!.byDate.set(r.attendanceDate, r.status);
+      byEmployee.get(r.employeeId)!.byDate.set(r.attendanceDate, toMark(r.status, r.overtime));
     }
 
     return Array.from(byEmployee.values());
@@ -98,11 +111,12 @@ export function AttendanceSheetPage() {
     return emp.byDate.get(date.format('YYYY-MM-DD')) ?? 'N';
   }
 
+  // A P+OT day counts once under P and once under OT, matching how payroll pays it.
   function summary(emp: (typeof employees)[number]): Record<AttendanceStatus, number> {
     const counts: Record<AttendanceStatus, number> = { P: 0, A: 0, WO: 0, OT: 0 };
     for (const date of daysArray) {
       const s = getStatus(emp, date);
-      if (s !== 'N') counts[s]++;
+      if (s !== 'N') countMark(counts, s);
     }
     return counts;
   }
@@ -225,7 +239,7 @@ export function AttendanceSheetPage() {
             <strong>{employees.length}</strong> employee(s)
           </div>
           <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-            {ATTENDANCE_STATUSES.map((s) => (
+            {ATTENDANCE_MARKS.map((s) => (
               <LegendItem key={s} icon={STATUS_ICON[s]} label={ATTENDANCE_STATUS_META[s].label} />
             ))}
             <LegendItem icon={STATUS_ICON.N} label="No Record" />
