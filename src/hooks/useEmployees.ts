@@ -52,7 +52,10 @@ export function useUpdateEmployee() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, employee }: { id: number; employee: Employee }) => employeeApi.update(id, employee),
-    onSuccess: (_data, vars) => {
+    onSuccess: (updated, vars) => {
+      // Updates send the whole employee, so the next edit must start from what was just saved
+      // rather than from the old copy while the refetch is still running.
+      qc.setQueryData(['employee', vars.id], updated);
       qc.invalidateQueries({ queryKey: ['employees'] });
       qc.invalidateQueries({ queryKey: ['employee', vars.id] });
     },

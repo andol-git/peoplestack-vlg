@@ -5,7 +5,8 @@ import dayjs from 'dayjs';
 import { useCreateEmployee, useEmployeeQuery, useUpdateEmployee } from '../../hooks/useEmployees';
 import { useCustomersQuery } from '../../hooks/useCustomers';
 import { useDesignationsQuery } from '../../hooks/useDesignations';
-import type { Employee } from '../../types/models';
+import { apiErrorMessage } from '../../utils/apiError';
+import type { Address, Employee } from '../../types/models';
 import {
   GENDER_OPTIONS,
   MARITAL_OPTIONS,
@@ -27,6 +28,12 @@ import {
   toDayjsFields,
   toStringFields,
   blockNonDigits,
+  ADDRESS_TYPE_LABELS,
+  toAddressRows,
+  fromAddressRows,
+  requiredInAddress,
+  isOpted,
+  clearUnoptedFields,
 } from '../../utils/employeeFormFields';
 
 // Every required field on Step 1 ("Employee Info") — validated before allowing Next.
@@ -68,9 +75,9 @@ export function EmployeeFormPage() {
   // managed from the Salary Details page instead.
   const lastStep = isEditMode ? 1 : 2;
   const watchedCustomerId = Form.useWatch('customerId', form);
-  const hostelOpted = Form.useWatch(['workDetails', 'category'], form) === 'Opted';
-  const uniformOpted = Form.useWatch(['workDetails', 'uniform'], form) === 'Opted';
-  const shoesOpted = Form.useWatch(['workDetails', 'shoes'], form) === 'Opted';
+  const hostelOpted = isOpted(Form.useWatch(['workDetails', 'category'], form));
+  const uniformOpted = isOpted(Form.useWatch(['workDetails', 'uniform'], form));
+  const shoesOpted = isOpted(Form.useWatch(['workDetails', 'shoes'], form));
 
   const { data: employee } = useEmployeeQuery(isEditMode ? +id! : undefined);
   const { data: customers = [] } = useCustomersQuery();
@@ -98,13 +105,11 @@ export function EmployeeFormPage() {
         complianceDetails: toDayjsFields(employee.complianceDetails, COMPLIANCE_DATE_FIELDS),
         workDetails: toDayjsFields(employee.workDetails, WORK_DATE_FIELDS),
         legalBackground: { ...LEGAL_BACKGROUND_DEFAULTS, ...employee.legalBackground },
-        addresses: employee.addresses?.length
-          ? employee.addresses
-          : [{ addressType: 'PERMANENT' }, { addressType: 'TEMPORARY' }],
+        addresses: toAddressRows(employee.addresses),
       });
     } else {
       form.setFieldsValue({
-        addresses: [{ addressType: 'PERMANENT' }, { addressType: 'TEMPORARY' }],
+        addresses: toAddressRows(),
         isActive: true,
         legalBackground: LEGAL_BACKGROUND_DEFAULTS,
       });
@@ -147,7 +152,9 @@ export function EmployeeFormPage() {
         },
         careerDetails: toStringFields(values.careerDetails, CAREER_DATE_FIELDS),
         complianceDetails: toStringFields(values.complianceDetails, COMPLIANCE_DATE_FIELDS),
-        workDetails: toStringFields(values.workDetails, WORK_DATE_FIELDS),
+        workDetails: clearUnoptedFields(toStringFields(values.workDetails, WORK_DATE_FIELDS)),
+        // Read the full rows: id and addressType have no input of their own.
+        addresses: fromAddressRows(form.getFieldValue('addresses')),
       };
 
       if (!isEditMode && salaryDetails?.basic != null) {
@@ -173,7 +180,7 @@ export function EmployeeFormPage() {
         if (err.errorFields.length) setStep(stepOfField(err.errorFields[0].name));
         return;
       }
-      message.error(err?.response?.data?.message ?? 'Save failed.', 6);
+      message.error(apiErrorMessage(err, 'Save failed.'), 6);
     }
   }
 
@@ -422,16 +429,16 @@ export function EmployeeFormPage() {
             <Form.List name="addresses">
               {(fields) => (
                 <>
-                  {fields.map((field, idx) => (
+                  {fields.map((field) => (
                     <Row gutter={16} key={field.key} style={{ marginBottom: 8 }}>
                       <Col span={24}>
-                        <strong>{idx === 0 ? 'Permanent' : 'Temporary'}</strong>
+                        <strong>{ADDRESS_TYPE_LABELS[form.getFieldValue(['addresses', field.name, 'addressType']) as Address['addressType']]}</strong>
                       </Col>
                       <Col span={6}>
                         <Form.Item
                           label="Address Line 1"
                           name={[field.name, 'line1']}
-                          
+                          rules={[requiredInAddress(field.name, 'Address line 1')]}
                         >
                           <Input placeholder="Enter address line 1" />
                         </Form.Item>
@@ -442,8 +449,9 @@ export function EmployeeFormPage() {
                         </Form.Item>
                       </Col>
                       <Col span={6}>
-                        <Form.Item label="State" name={[field.name, 'state']}>
+                        <Form.Item label="State" name={[field.name, 'state']} rules={[requiredInAddress(field.name, 'State')]}>
                           <Select
+                            allowClear
                             placeholder="Select state"
                             showSearch={{ optionFilterProp: 'label' }}
                             options={STATE_OPTIONS.map((s) => ({ value: s, label: s }))}
@@ -454,7 +462,7 @@ export function EmployeeFormPage() {
                         <Form.Item
                           label="Pincode"
                           name={[field.name, 'pincode']}
-                          rules={[{pattern: /^[0-9]{5,6}$/, message: 'Invalid format' }]}
+                          rules={[requiredInAddress(field.name, 'Pincode'), { pattern: /^[0-9]{5,6}$/, message: 'Invalid format' }]}
                         >
                           <Input placeholder="Enter pincode" />
                         </Form.Item>

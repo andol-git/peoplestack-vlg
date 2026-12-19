@@ -5,8 +5,8 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useAttendanceHistoryQuery, useAttendanceQuery } from '../../hooks/useAttendance';
 import { useCustomersQuery } from '../../hooks/useCustomers';
 import type { AttendanceFilters } from '../../api/attendance-api';
-import type { AttendanceHistoryEntry, AttendanceRecord, AttendanceStatus } from '../../types/models';
-import { ATTENDANCE_STATUSES, ATTENDANCE_STATUS_META } from '../../constants/attendance';
+import type { AttendanceHistoryEntry, AttendanceRecord } from '../../types/models';
+import { ATTENDANCE_MARKS, ATTENDANCE_STATUS_META, toMark, type AttendanceMark } from '../../constants/attendance';
 import { UploadAttendanceDrawer } from '../../components/UploadAttendanceDrawer';
 import { DownloadAttendanceSheetDrawer } from '../../components/DownloadAttendanceSheetDrawer';
 
@@ -33,7 +33,7 @@ export function TodayAttendancePage() {
   };
   const [pending, setPending] = useState<PendingFilters>(initial);
   const [applied, setApplied] = useState<PendingFilters>(initial);
-  const [status, setStatus] = useState<'All' | AttendanceStatus>('All');
+  const [status, setStatus] = useState<'All' | AttendanceMark>('All');
 
   const { data: customers = [] } = useCustomersQuery();
   const companyOptions = useMemo(
@@ -60,7 +60,7 @@ export function TodayAttendancePage() {
   const { data: history = [], isLoading: isHistoryLoading } = useAttendanceHistoryQuery(applied.companyId);
 
   const filtered = useMemo(() => {
-    if (status !== 'All') return records.filter((r) => r.status === status);
+    if (status !== 'All') return records.filter((r) => toMark(r.status, r.overtime) === status);
     return records;
   }, [records, status]);
 
@@ -86,8 +86,10 @@ export function TodayAttendancePage() {
     {
       title: 'Status',
       key: 'status',
-      render: (_: unknown, r: AttendanceRecord) =>
-        <Tag color={ATTENDANCE_STATUS_META[r.status].tagColor}>{ATTENDANCE_STATUS_META[r.status].label}</Tag>,
+      render: (_: unknown, r: AttendanceRecord) => {
+        const meta = ATTENDANCE_STATUS_META[toMark(r.status, r.overtime)];
+        return <Tag color={meta.tagColor}>{meta.label}</Tag>;
+      },
     },
     {
       title: 'Last Updated',
@@ -202,7 +204,7 @@ export function TodayAttendancePage() {
             showSearch={{ optionFilterProp: 'label' }}
             options={[
               { value: 'All', label: 'All' },
-              ...ATTENDANCE_STATUSES.map((s) => ({ value: s, label: ATTENDANCE_STATUS_META[s].label })),
+              ...ATTENDANCE_MARKS.map((s) => ({ value: s, label: ATTENDANCE_STATUS_META[s].label })),
             ]}
           />
         </div>
