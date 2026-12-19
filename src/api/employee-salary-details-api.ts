@@ -15,6 +15,11 @@ export const employeeSalaryDetailsApi = {
       .get<EmployeeSalaryDetail[]>('/api/employee-salary-details', customerId != null ? { params: { customerId } } : undefined)
       .then((r) => r.data);
   },
+  getByEmployee(employeeId: number) {
+    return http
+      .get<EmployeeSalaryDetail[]>('/api/employee-salary-details', { params: { employeeId } })
+      .then((r) => r.data);
+  },
   create(payload: CreateEmployeeSalaryDetailRequest) {
     return http.post<EmployeeSalaryDetail>('/api/employee-salary-details', payload).then((r) => r.data);
   },

@@ -13,6 +13,18 @@ export function useEmployeeSalaryDetailsQuery(customerId?: number) {
   };
 }
 
+// One employee's current salary; null when none has been set yet.
+export function useEmployeeSalaryQuery(employeeId: number) {
+  return useQuery({
+    queryKey: ['employee-salary-details', 'employee', employeeId],
+    // Rows come back current-first, so the first one for this employee is the current salary.
+    queryFn: async () => {
+      const rows = await employeeSalaryDetailsApi.getByEmployee(employeeId);
+      return rows.find((row) => row.employeeId === employeeId) ?? null;
+    },
+  });
+}
+
 export function useCreateEmployeeSalaryDetail() {
   const qc = useQueryClient();
   return useMutation({

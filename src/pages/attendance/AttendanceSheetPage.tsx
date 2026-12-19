@@ -1,14 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Avatar, Button, Card, DatePicker, Select, Table } from 'antd';
+import { Avatar, Button, Card, DatePicker, Select, Table, message } from 'antd';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
+  DownloadOutlined,
   MinusCircleFilled,
   PlusCircleFilled,
   SearchOutlined,
-  UploadOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
+import { attendanceApi } from '../../api/attendance-api';
+import { employeeApi } from '../../api/employee-api';
 import { useAttendanceQuery } from '../../hooks/useAttendance';
 import { useCustomersQuery } from '../../hooks/useCustomers';
 import {
@@ -19,7 +21,9 @@ import {
   toMark,
   type AttendanceMark,
 } from '../../constants/attendance';
-import type { AttendanceStatus } from '../../types/models';
+import type { AttendanceRecord, AttendanceStatus } from '../../types/models';
+import { apiErrorMessage } from '../../utils/apiError';
+import { downloadCsv, slugify } from '../../utils/csv';
 
 // N = no record for that day.
 type DayStatus = AttendanceMark | 'N';
@@ -37,6 +41,49 @@ const STATUS_ICON: Record<DayStatus, ReactNode> = {
   OT: <PlusCircleFilled style={{ color: '#f59e0b' }} />,
   N: <MinusCircleFilled style={{ color: '#e2e8f0' }} />,
 };
+
+interface EmployeeRow {
+  employeeId: string;
+  employeeName: string;
+  byDate: Map<string, AttendanceMark>;
+}
+
+function listDays(from: Dayjs, to: Dayjs): Dayjs[] {
+  const days: Dayjs[] = [];
+  let cursor = from.startOf('day');
+  const end = to.startOf('day');
+  while (!cursor.isAfter(end)) {
+    days.push(cursor);
+    cursor = cursor.add(1, 'day');
+  }
+  return days;
+}
+
+// Group the flat record list into one row per employee, with a date -> status lookup.
+function groupByEmployee(records: AttendanceRecord[]): Map<string, EmployeeRow> {
+  const byEmployee = new Map<string, EmployeeRow>();
+  for (const r of records) {
+    if (!byEmployee.has(r.employeeId)) {
+      byEmployee.set(r.employeeId, { employeeId: r.employeeId, employeeName: r.employeeName, byDate: new Map() });
+    }
+    byEmployee.get(r.employeeId)!.byDate.set(r.attendanceDate, toMark(r.status, r.overtime));
+  }
+  return byEmployee;
+}
+
+function getStatus(emp: EmployeeRow, date: Dayjs): DayStatus {
+  return emp.byDate.get(date.format('YYYY-MM-DD')) ?? 'N';
+}
+
+// A P+OT day counts once under P and once under OT, matching how payroll pays it.
+function summarize(emp: EmployeeRow, days: Dayjs[]): Record<AttendanceStatus, number> {
+  const counts: Record<AttendanceStatus, number> = { P: 0, A: 0, WO: 0, OT: 0 };
+  for (const date of days) {
+    const s = getStatus(emp, date);
+    if (s !== 'N') countMark(counts, s);
+  }
+  return counts;
+}
 
 function initials(name: string): string {
   return name.split(' ').slice(0, 2).map((n) => n[0]).join('').toUpperCase();
@@ -69,56 +116,83 @@ export function AttendanceSheetPage() {
 
   // Derived directly (not via an effect) so the very first fetch fires the moment customers
   // are available, instead of waiting on an effect + re-render round-trip.
-  const effectiveCompanyId = applied.companyId || pendingCompanyId || companyOptions[0]?.value || '';
+  const appliedCompanyId = applied.companyId || companyOptions[0]?.value || '';
+  const selectedCompanyId = pendingCompanyId || appliedCompanyId;
+  const [exporting, setExporting] = useState(false);
 
   const { data: records = [], isLoading } = useAttendanceQuery({
-    companyId: effectiveCompanyId,
+    companyId: appliedCompanyId,
     dateFrom: applied.dateFrom.format('YYYY-MM-DD'),
     dateTo: applied.dateTo.format('YYYY-MM-DD'),
   });
 
-  const daysArray = useMemo(() => {
-    const days: Dayjs[] = [];
-    let cursor = applied.dateFrom.startOf('day');
-    const end = applied.dateTo.startOf('day');
-    while (!cursor.isAfter(end)) {
-      days.push(cursor);
-      cursor = cursor.add(1, 'day');
-    }
-    return days;
-  }, [applied.dateFrom, applied.dateTo]);
+  const daysArray = useMemo(() => listDays(applied.dateFrom, applied.dateTo), [applied.dateFrom, applied.dateTo]);
 
   function isWeekend(date: Dayjs): boolean {
     const d = date.day();
     return d === 0 || d === 6;
   }
 
-  // Group the flat record list into one row per employee, with a date -> status lookup.
-  const employees = useMemo(() => {
-    const byEmployee = new Map<string, { employeeId: string; employeeName: string; byDate: Map<string, AttendanceMark> }>();
+  const employees = useMemo(() => Array.from(groupByEmployee(records).values()), [records]);
 
-    for (const r of records) {
-      if (!byEmployee.has(r.employeeId)) {
-        byEmployee.set(r.employeeId, { employeeId: r.employeeId, employeeName: r.employeeName, byDate: new Map() });
+  // Exports the company and dates currently selected in the filters, whether or not Search was
+  // clicked. Unlike the table, it also lists active employees with no attendance in the period.
+  async function handleExport() {
+    if (!selectedCompanyId) {
+      message.error('Please select a company.');
+      return;
+    }
+    if (pendingDateFrom.isAfter(pendingDateTo, 'day')) {
+      message.error('From date cannot be after To date.');
+      return;
+    }
+    setExporting(true);
+    try {
+      const [periodRecords, companyEmployees] = await Promise.all([
+        attendanceApi.getAll({
+          companyId: selectedCompanyId,
+          dateFrom: pendingDateFrom.format('YYYY-MM-DD'),
+          dateTo: pendingDateTo.format('YYYY-MM-DD'),
+        }),
+        employeeApi.getAll(+selectedCompanyId),
+      ]);
+
+      const rows = groupByEmployee(periodRecords);
+      for (const e of companyEmployees) {
+        const employeeId = String(e.id);
+        if (!rows.has(employeeId)) {
+          rows.set(employeeId, { employeeId, employeeName: e.personalDetails?.name ?? '', byDate: new Map() });
+        }
       }
-      byEmployee.get(r.employeeId)!.byDate.set(r.attendanceDate, toMark(r.status, r.overtime));
+      if (rows.size === 0) {
+        message.warning('No employees found for this company.');
+        return;
+      }
+
+      const days = listDays(pendingDateFrom, pendingDateTo);
+      const sorted = Array.from(rows.values()).sort((x, y) => (x.employeeName ?? '').localeCompare(y.employeeName ?? ''));
+      const companyName = companyOptions.find((c) => c.value === selectedCompanyId)?.label ?? selectedCompanyId;
+      downloadCsv(
+        [
+          ['Employee Id', 'Employee Name', ...days.map((d) => d.format('DD-MM-YYYY')), ...ATTENDANCE_STATUSES.map((s) => `Total ${s}`)],
+          ...sorted.map((emp) => {
+            const counts = summarize(emp, days);
+            return [
+              emp.employeeId,
+              emp.employeeName,
+              ...days.map((d) => emp.byDate.get(d.format('YYYY-MM-DD')) ?? ''),
+              ...ATTENDANCE_STATUSES.map((s) => counts[s]),
+            ];
+          }),
+        ],
+        `attendance-${slugify(companyName)}-${pendingDateFrom.format('YYYY-MM-DD')}-to-${pendingDateTo.format('YYYY-MM-DD')}.csv`
+      );
+      message.success(`Exported attendance for ${sorted.length} employee(s).`);
+    } catch (err) {
+      message.error(apiErrorMessage(err, 'Export failed.'));
+    } finally {
+      setExporting(false);
     }
-
-    return Array.from(byEmployee.values());
-  }, [records]);
-
-  function getStatus(emp: (typeof employees)[number], date: Dayjs): DayStatus {
-    return emp.byDate.get(date.format('YYYY-MM-DD')) ?? 'N';
-  }
-
-  // A P+OT day counts once under P and once under OT, matching how payroll pays it.
-  function summary(emp: (typeof employees)[number]): Record<AttendanceStatus, number> {
-    const counts: Record<AttendanceStatus, number> = { P: 0, A: 0, WO: 0, OT: 0 };
-    for (const date of daysArray) {
-      const s = getStatus(emp, date);
-      if (s !== 'N') countMark(counts, s);
-    }
-    return counts;
   }
 
   const columns = [
@@ -127,7 +201,7 @@ export function AttendanceSheetPage() {
       key: 'name',
       fixed: 'left' as const,
       width: 220,
-      render: (_: unknown, emp: (typeof employees)[number]) => (
+      render: (_: unknown, emp: EmployeeRow) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Avatar size={32} className="ps-avatar" style={{ flexShrink: 0 }}>{initials(emp.employeeName)}</Avatar>
           <div>
@@ -151,7 +225,7 @@ export function AttendanceSheetPage() {
         align: 'center' as const,
         onCell: () => weekendCell,
         onHeaderCell: () => weekendCell,
-        render: (_: unknown, emp: (typeof employees)[number]) => STATUS_ICON[getStatus(emp, date)],
+        render: (_: unknown, emp: EmployeeRow) => STATUS_ICON[getStatus(emp, date)],
       };
     }),
     ...ATTENDANCE_STATUSES.map((s) => ({
@@ -160,8 +234,8 @@ export function AttendanceSheetPage() {
       fixed: 'right' as const,
       width: s.length > 1 ? 52 : 46,
       align: 'center' as const,
-      render: (_: unknown, emp: (typeof employees)[number]) => (
-        <span style={{ color: ATTENDANCE_STATUS_META[s].color, fontWeight: 700 }}>{summary(emp)[s]}</span>
+      render: (_: unknown, emp: EmployeeRow) => (
+        <span style={{ color: ATTENDANCE_STATUS_META[s].color, fontWeight: 700 }}>{summarize(emp, daysArray)[s]}</span>
       ),
     })),
   ];
@@ -181,7 +255,7 @@ export function AttendanceSheetPage() {
               Company <span style={{ color: '#ef4444' }}>*</span>
             </div>
             <Select
-              value={effectiveCompanyId || undefined}
+              value={selectedCompanyId || undefined}
               onChange={setPendingCompanyId}
               style={{ width: 160 }}
               showSearch={{ optionFilterProp: 'label' }}
@@ -214,7 +288,7 @@ export function AttendanceSheetPage() {
             type="primary"
             icon={<SearchOutlined />}
             onClick={() =>
-              setApplied({ companyId: effectiveCompanyId, dateFrom: pendingDateFrom, dateTo: pendingDateTo })
+              setApplied({ companyId: selectedCompanyId, dateFrom: pendingDateFrom, dateTo: pendingDateTo })
             }
           >
             Search
@@ -246,20 +320,9 @@ export function AttendanceSheetPage() {
           </div>
         </div>
 
-        <div   style={{
-            display: 'flex',
-            justifyContent: 'end',
-            alignItems: 'center',
-            marginBottom: 16,
-            flexWrap: 'wrap',
-            gap: 12,
-          }}>
-           <Button
-            type="primary"
-           icon={<UploadOutlined />}
-           
-          >
-            Export
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
+          <Button type="primary" icon={<DownloadOutlined />} loading={exporting} onClick={handleExport}>
+            Export CSV
           </Button>
         </div>
 

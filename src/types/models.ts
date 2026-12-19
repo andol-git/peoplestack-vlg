@@ -79,7 +79,7 @@ export interface LegalBackground {
 
 export interface Address {
   id?: number;
-  addressType: 'PERMANENT' | 'TEMPORARY';
+  addressType: 'PERMANENT' | 'CURRENT' | 'TEMPORARY';
   line1: string;
   district?: string;
   state: string;

@@ -5,7 +5,9 @@ import { EditOutlined } from '@ant-design/icons';
 import { useEmployeeQuery, useUpdateEmployee } from '../../hooks/useEmployees';
 import { useCustomersQuery } from '../../hooks/useCustomers';
 import { useDesignationsQuery } from '../../hooks/useDesignations';
-import type { Employee } from '../../types/models';
+import { EmployeeSalarySection } from '../../components/EmployeeSalarySection';
+import { apiErrorMessage } from '../../utils/apiError';
+import type { Address, Employee } from '../../types/models';
 import {
   GENDER_OPTIONS,
   MARITAL_OPTIONS,
@@ -27,6 +29,12 @@ import {
   toDayjsFields,
   toStringFields,
   blockNonDigits,
+  ADDRESS_TYPE_LABELS,
+  toAddressRows,
+  fromAddressRows,
+  requiredInAddress,
+  isOpted,
+  clearUnoptedFields,
 } from '../../utils/employeeFormFields';
 
 type Section = 'basic' | 'personal' | 'nominee' | 'career' | 'work' | 'addresses' | 'legal' | 'compliance' | 'bank';
@@ -49,9 +57,9 @@ export function EmployeeDetailPage() {
   const [complianceForm] = Form.useForm();
   const [bankForm] = Form.useForm();
 
-  const uniformOpted = Form.useWatch('uniform', workForm) === 'Opted';
-  const shoesOpted = Form.useWatch('shoes', workForm) === 'Opted';
-  const hostelOpted = Form.useWatch('category', workForm) === 'Opted';
+  const uniformOpted = isOpted(Form.useWatch('uniform', workForm));
+  const shoesOpted = isOpted(Form.useWatch('shoes', workForm));
+  const hostelOpted = isOpted(Form.useWatch('category', workForm));
 
   function initials(name?: string): string {
     if (!name) return '?';
@@ -64,6 +72,12 @@ export function EmployeeDetailPage() {
 
   function startEdit(section: Section) {
     const e = employee!;
+    // Forms keep their values after Cancel; start each edit from the saved data only.
+    const forms = {
+      basic: basicForm, personal: personalForm, nominee: nomineeForm, career: careerForm, work: workForm,
+      addresses: addressesForm, legal: legalForm, compliance: complianceForm, bank: bankForm,
+    };
+    forms[section].resetFields();
     if (section === 'basic') {
       basicForm.setFieldsValue({
         customerId: e.customerId,
@@ -86,7 +100,7 @@ export function EmployeeDetailPage() {
     }
     if (section === 'addresses') {
       addressesForm.setFieldsValue({
-        addresses: e.addresses?.length ? e.addresses : [{ addressType: 'PERMANENT' }, { addressType: 'TEMPORARY' }],
+        addresses: toAddressRows(e.addresses),
       });
     }
     if (section === 'legal') {
@@ -96,7 +110,10 @@ export function EmployeeDetailPage() {
       complianceForm.setFieldsValue(toDayjsFields(e.complianceDetails, COMPLIANCE_DATE_FIELDS));
     }
     if (section === 'bank') {
-      bankForm.setFieldsValue({ ...e.complianceDetails });
+      bankForm.setFieldsValue({
+        bankAccountNumber: e.complianceDetails?.bankAccountNumber,
+        ifscCode: e.complianceDetails?.ifscCode,
+      });
     }
     setEditingSection(section);
   }
@@ -106,9 +123,8 @@ export function EmployeeDetailPage() {
       await updateMutation.mutateAsync({ id: employee!.id!, employee: payload });
       message.success('Updated successfully.');
       setEditingSection(null);
-    } catch (err: any) {
-      if (err?.errorFields) return; // antd validation error, already shown inline
-      message.error(err?.response?.data?.message ?? 'Update failed.');
+    } catch (err) {
+      message.error(apiErrorMessage(err, 'Update failed.'));
     }
   }
 
@@ -138,7 +154,12 @@ export function EmployeeDetailPage() {
     if (!values) return;
     await saveSection({
       ...employee!,
-      careerDetails: { ...employee!.careerDetails, ...toStringFields(values, CAREER_DATE_FIELDS) },
+      careerDetails: {
+        ...employee!.careerDetails,
+        ...toStringFields(values, CAREER_DATE_FIELDS),
+        // Only designationId is edited; sending the old object too would undo clearing it.
+        designation: undefined,
+      },
     });
   }
 
@@ -147,14 +168,15 @@ export function EmployeeDetailPage() {
     if (!values) return;
     await saveSection({
       ...employee!,
-      workDetails: { ...employee!.workDetails, ...toStringFields(values, WORK_DATE_FIELDS) },
+      workDetails: clearUnoptedFields({ ...employee!.workDetails, ...toStringFields(values, WORK_DATE_FIELDS) }),
     });
   }
 
   async function handleSaveAddresses() {
     const values = await addressesForm.validateFields().catch(() => null);
     if (!values) return;
-    await saveSection({ ...employee!, addresses: values.addresses });
+    // Read the full rows: id and addressType have no input of their own.
+    await saveSection({ ...employee!, addresses: fromAddressRows(addressesForm.getFieldValue('addresses')) });
   }
 
   async function handleSaveLegal() {
@@ -491,13 +513,13 @@ export function EmployeeDetailPage() {
             <Form.List name="addresses">
               {(fields) => (
                 <>
-                  {fields.map((field, idx) => (
+                  {fields.map((field) => (
                     <Row gutter={16} key={field.key} style={{ marginBottom: 8 }}>
                       <Col span={24}>
-                        <strong>{idx === 0 ? 'Permanent' : 'Temporary'}</strong>
+                        <strong>{ADDRESS_TYPE_LABELS[addressesForm.getFieldValue(['addresses', field.name, 'addressType']) as Address['addressType']]}</strong>
                       </Col>
                       <Col span={6}>
-                        <Form.Item label="Address Line 1" name={[field.name, 'line1']}>
+                        <Form.Item label="Address Line 1" name={[field.name, 'line1']} rules={[requiredInAddress(field.name, 'Address line 1')]}>
                           <Input placeholder="Enter address line 1" />
                         </Form.Item>
                       </Col>
@@ -507,12 +529,12 @@ export function EmployeeDetailPage() {
                         </Form.Item>
                       </Col>
                       <Col span={6}>
-                        <Form.Item label="State" name={[field.name, 'state']}>
-                          <Select placeholder="Select state" showSearch={{ optionFilterProp: 'label' }} options={STATE_OPTIONS.map((s) => ({ value: s, label: s }))} />
+                        <Form.Item label="State" name={[field.name, 'state']} rules={[requiredInAddress(field.name, 'State')]}>
+                          <Select allowClear placeholder="Select state" showSearch={{ optionFilterProp: 'label' }} options={STATE_OPTIONS.map((s) => ({ value: s, label: s }))} />
                         </Form.Item>
                       </Col>
                       <Col span={6}>
-                        <Form.Item label="Pincode" name={[field.name, 'pincode']} rules={[{ pattern: /^[0-9]{5,6}$/, message: 'Invalid format' }]}>
+                        <Form.Item label="Pincode" name={[field.name, 'pincode']} rules={[requiredInAddress(field.name, 'Pincode'), { pattern: /^[0-9]{5,6}$/, message: 'Invalid format' }]}>
                           <Input placeholder="Enter pincode" />
                         </Form.Item>
                       </Col>
@@ -523,10 +545,10 @@ export function EmployeeDetailPage() {
             </Form.List>
           </Form>
         ) : (
-          (employee.addresses ?? []).map((a) => (
-            <div key={a.addressType} style={{ marginBottom: 12 }}>
-              <strong>{a.addressType}</strong>
-              <div>{[a.line1, a.district, a.state, a.pincode].filter(Boolean).join(', ')}</div>
+          toAddressRows(employee.addresses).map((a, i) => (
+            <div key={a.id ?? i} style={{ marginBottom: 12 }}>
+              <strong>{ADDRESS_TYPE_LABELS[a.addressType!]}</strong>
+              <div>{[a.line1, a.district, a.state, a.pincode].filter(Boolean).join(', ') || '—'}</div>
             </div>
           ))
         )}
@@ -610,12 +632,12 @@ export function EmployeeDetailPage() {
               </Col>
               <Col span={6}>
                 <Form.Item label="AEP Application Status" name="aepApplicationStatus">
-                  <Select placeholder="Select status" options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
+                  <Select allowClear placeholder="Select status" options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
                 <Form.Item label="AEP Type" name="aepType">
-                  <Select placeholder="Select AEP type" options={AEP_TYPE_OPTIONS.map((t) => ({ value: t, label: t }))} />
+                  <Select allowClear placeholder="Select AEP type" options={AEP_TYPE_OPTIONS.map((t) => ({ value: t, label: t }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
@@ -635,7 +657,7 @@ export function EmployeeDetailPage() {
               </Col>
               <Col span={6}>
                 <Form.Item label="AVSEC Status" name="avsecStatus">
-                  <Select placeholder="Select status" options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
+                  <Select allowClear placeholder="Select status" options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
@@ -707,17 +729,17 @@ export function EmployeeDetailPage() {
               </Col>
               <Col span={6}>
                 <Form.Item label="Shift" name="shift">
-                  <Select placeholder="Select shift" options={SHIFT_OPTIONS.map((s) => ({ value: s, label: s }))} />
+                  <Select allowClear placeholder="Select shift" options={SHIFT_OPTIONS.map((s) => ({ value: s, label: s }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
                 <Form.Item label="Hostel" name="category">
-                  <Select placeholder="Select hostel" options={OPTED_OPTIONS.map((o) => ({ value: o, label: o }))} />
+                  <Select allowClear placeholder="Select hostel" options={OPTED_OPTIONS.map((o) => ({ value: o, label: o }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
                 <Form.Item label="Uniform" name="uniform">
-                  <Select placeholder="Select uniform" options={UNIFORM_OPTIONS.map((o) => ({ value: o, label: o }))} />
+                  <Select allowClear placeholder="Select uniform" options={UNIFORM_OPTIONS.map((o) => ({ value: o, label: o }))} />
                 </Form.Item>
               </Col>
               {uniformOpted && (
@@ -729,7 +751,7 @@ export function EmployeeDetailPage() {
               )}
               <Col span={6}>
                 <Form.Item label="Shoes" name="shoes">
-                  <Select placeholder="Select shoes" options={OPTED_OPTIONS.map((o) => ({ value: o, label: o }))} />
+                  <Select allowClear placeholder="Select shoes" options={OPTED_OPTIONS.map((o) => ({ value: o, label: o }))} />
                 </Form.Item>
               </Col>
               {shoesOpted && (
@@ -741,7 +763,7 @@ export function EmployeeDetailPage() {
               )}
               <Col span={6}>
                 <Form.Item label="Transport" name="transport">
-                  <Select placeholder="Select transport" options={OPTED_OPTIONS.map((o) => ({ value: o, label: o }))} />
+                  <Select allowClear placeholder="Select transport" options={OPTED_OPTIONS.map((o) => ({ value: o, label: o }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
@@ -773,7 +795,7 @@ export function EmployeeDetailPage() {
               )}
               <Col span={6}>
                 <Form.Item label="PVC Status" name="pvcStatus">
-                  <Select placeholder="Select status" options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
+                  <Select allowClear placeholder="Select status" options={STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
@@ -803,7 +825,7 @@ export function EmployeeDetailPage() {
               </Col>
               <Col span={6}>
                 <Form.Item label="Exit Status" name="exitStatus">
-                  <Select placeholder="Select exit status" options={EXIT_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
+                  <Select allowClear placeholder="Select exit status" options={EXIT_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))} />
                 </Form.Item>
               </Col>
               <Col span={6}>
@@ -845,6 +867,8 @@ export function EmployeeDetailPage() {
           </Descriptions>
         )}
       </Card>
+
+      <EmployeeSalarySection key={employee.id} employeeId={employee.id!} customerId={employee.customerId} />
     </div>
   );
 }
